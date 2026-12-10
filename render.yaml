@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: bedrock-discord-bot
+    runtime: node
+    plan: starter          # free plan works too, but see DEPLOY.md re: persistent disk
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 24            # bedrock-protocol >= 3.60 requires Node 24+
+      - key: MC_AUTH_MODE
+        value: microsoft
+      - key: DISCORD_ENABLED
+        value: true
+      - key: DISCORD_TOKEN
+        sync: false        # set manually in the Render dashboard — do not commit
+      - key: DISCORD_GUILD_ID
+        sync: false
+      - key: DISCORD_CONTROL_ROLE_ID
+        sync: false        # optional — restricts control commands to one Discord role
+    disk:
+      name: auth-cache
+      mountPath: /opt/render/project/src/.auth_cache
+      sizeGB: 1

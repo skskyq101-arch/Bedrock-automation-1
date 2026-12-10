@@ -1,0 +1,83 @@
+{
+  "sessions": {
+    "bot1": {
+      "autoJoinCommand": {
+        "enabled": true,
+        "command": "/server survival"
+      },
+      "sellGui": {
+        "enabled": false,
+        "clickSlots": [],
+        "delayMs": 1000
+      },
+      "guiInfo": {
+        "enabled": true,
+        "channelId": "1543111162072272998"
+      },
+      "macroState": {
+        "macros": {
+          "sell": {
+            "steps": [
+              {
+                "type": "cmd",
+                "text": "/sell"
+              },
+              {
+                "type": "waitgui",
+                "ms": 6000
+              },
+              {
+                "type": "put"
+              },
+              {
+                "type": "close"
+              }
+            ]
+          }
+        },
+        "loop": {
+          "enabled": false,
+          "name": "sell",
+          "intervalMs": 5000
+        }
+      },
+      "macros": {
+        "sellgui": {
+          "steps": "\"cmd:/sell;wait:1000;put;wait:1000",
+          "loop": false
+        }
+      },
+      "activeMacroName": "sellgui",
+      "account": "bot1",
+      "channelId": "1538397805796790324",
+      "server": null
+    },
+    "bot2": {
+      "account": "bot2",
+      "channelId": "1538398460133380138",
+      "server": null,
+      "autoJoinCommand": {
+        "enabled": false,
+        "command": ""
+      },
+      "sellGui": {
+        "enabled": false,
+        "clickSlots": [],
+        "delayMs": 1000
+      },
+      "guiInfo": {
+        "enabled": false,
+        "channelId": null
+      },
+      "macroState": {
+        "macros": {},
+        "loop": {
+          "enabled": false,
+          "name": "",
+          "intervalMs": 5000
+        }
+      }
+    }
+  },
+  "logsChannelId": "1538398296178036746"
+}

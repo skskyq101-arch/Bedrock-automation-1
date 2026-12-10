@@ -1,0 +1,44 @@
+{
+  "name": "bedrock-companion",
+  "version": "2.1.0",
+  "description": "Production-grade Bedrock client \u2014 real RakNet transport, auth state machine, versioned protocol profiles",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node start.js",
+    "start:direct": "node src/main.js",
+    "dev": "node --watch src/main.js",
+    "test": "node src/tests/index.js",
+    "test:raknet": "node src/tests/raknet/index.js",
+    "test:handlers": "node src/tests/handlers/index.js",
+    "test:reconnect": "node src/tests/reconnect/index.js",
+    "test:versions": "node src/tests/versions/index.js",
+    "test:macro": "node src/tests/macro/index.js",
+    "test:e2e-version": "node src/tests/e2e_version.js",
+    "test:diagnostics": "node src/tests/diagnostics/index.js",
+    "test:nethernet": "node src/tests/nethernet/index.js"
+  },
+  "keywords": [
+    "bedrock",
+    "minecraft",
+    "raknet",
+    "protocol",
+    "companion"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "bedrock-protocol": "^3.61.0",
+    "discord.js": "^14.27.0",
+    "dotenv": "^16.4.5",
+    "minecraft-data": "^3.119.0",
+    "prismarine-auth": "^3.1.1",
+    "prismarine-chunk": "^1.40.0",
+    "prismarine-registry": "^1.12.0",
+    "raknet-native": "^1.2.3",
+    "vec3": "^0.2.0"
+  }
+}

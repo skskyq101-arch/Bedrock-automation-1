@@ -1,0 +1,38 @@
+{
+  "server": {
+    "address": "play.cherrycraft.fun",
+    "port": 19132,
+    "transport": "nethernet",
+    "version": "1.26.60",
+    "connectionTimeout": 30000,
+    "chunkRadius": 6
+  },
+  "auth": {
+    "mode": "microsoft",
+    "username": "BedrockBot"
+  },
+  "reconnect": {
+    "enabled": true,
+    "maxRetries": 15,
+    "baseDelay": 3000,
+    "maxDelay": 30000,
+    "multiplier": 2,
+    "jitterRange": 500
+  },
+  "automation": {
+    "enabled": false,
+    "actions": {
+      "autoHit": { "enabled": false },
+      "autoEat": { "enabled": false },
+      "autoSell": { "enabled": false },
+      "ahSell": { "enabled": false }
+    }
+  },
+  "gameplay": {
+    "worldTracking": false
+  },
+  "logging": {
+    "level": "info",
+    "timestamp": true
+  }
+}
