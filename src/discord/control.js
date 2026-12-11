@@ -348,14 +348,18 @@ function buildSessionsEmbed(runtime, data) {
 }
 
 /** Shared by /guiinfo and /guiclick — formats a GUI slot dump as a reply payload. */
-function buildGuiDumpReply(sessionId, dump, title) {
+function buildGuiDumpReply(sessionId, dump, title, opts = {}) {
   const hasData = dump.open || (dump.stale && dump.slots?.length !== undefined);
   if (!hasData) {
     return { content: `ℹ️ **${sessionId}**: no GUI has been seen yet. Open one (e.g. \`/say message:/sell session:${sessionId}\`) — GUIs are auto-announced in this channel as soon as they open.` };
   }
-  const lines = (dump.slots || []).length
-    ? dump.slots.map((s) => `Slot **${s.slot}**: ${s.label || s.name}${s.count > 1 ? ` x${s.count}` : ''}`).join('\n')
-    : '(GUI had no items in it)';
+  // namedOnly: skip blank/filler/unnamed slots (real slot index is kept).
+  const shown = opts.namedOnly
+    ? (dump.slots || []).filter((s) => /[\p{L}\p{N}]/u.test(stripColors(s.label || '')))
+    : (dump.slots || []);
+  const lines = shown.length
+    ? shown.map((s) => `Slot **${s.slot}**: ${opts.namedOnly ? stripColors(s.label).trim() : (s.label || s.name)}${s.count > 1 ? ` x${s.count}` : ''}`).join('\n')
+    : (opts.namedOnly && (dump.slots || []).length ? '(GUI has no named items)' : '(GUI had no items in it)');
   const heading = title || (dump.stale ? 'Last-seen GUI (now closed)' : 'Open GUI');
   const embed = new EmbedBuilder()
     .setTitle(`${heading} — ${sessionId}`)
@@ -378,7 +382,7 @@ function buildGuiDumpReply(sessionId, dump, title) {
  * Falls back to posting in the current channel if none is set / unreachable.
  */
 async function followUpGuiDump(interaction, sessionId, dump, title, guiInfoChannelId) {
-  const payload = buildGuiDumpReply(sessionId, dump, title);
+  const payload = buildGuiDumpReply(sessionId, dump, title, { namedOnly: true });
   if (guiInfoChannelId && guiInfoChannelId !== interaction.channelId) {
     try {
       const ch = interaction.client.channels.cache.get(guiInfoChannelId) || await interaction.client.channels.fetch(guiInfoChannelId);
@@ -507,6 +511,7 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
   const buffers = new Map(); // sessionId -> string[]
   const guiInfoBuffers = new Map(); // sessionId -> string[] — separate from `buffers` so it can route to its own channel
   const xuidBySessionId = new Map(); // sessionId -> authenticated Microsoft account's xuid (same-account barrier)
+  const lastGuiAnnouncedAt = new Map(); // sessionId -> ms of last auto-announced GUI contents (dedupe vs /guiclick follow-up)
   const lastGuiInfo = new Map(); // sessionId -> { open, windowType, windowId, totalSlots, slots, closedAt? } — lets /guiinfo show something even after the GUI has already closed
 
   function announce(sessionId, text) {
@@ -626,6 +631,7 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
         .map((it) => ({ it, text: meaningfulLabel(it) }))
         .filter((x) => x.text)
         .map(({ it, text }) => `Slot ${it.slot}: ${text}${it.count > 1 ? ` x${it.count}` : ''}`);
+      if (data.sessions[sessionId]?.guiInfo?.enabled) lastGuiAnnouncedAt.set(sessionId, Date.now());
       announceGuiInfo(sessionId, lines.length ? `📋 GUI contents:\n${lines.join('\n')}` : '📋 GUI is open but has no named items');
 
       // Like /inv: when the GUI log goes to a dedicated /setguiinfochannel
@@ -1247,6 +1253,7 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
           const delayMs = interaction.options.getInteger('delayms') ?? 1000;
           const dryRun = interaction.options.getBoolean('dryrun') ?? false;
           await interaction.deferReply();
+          const clickStartedAt = Date.now();
           // The whole "run command → wait → click" sequence runs with priority
           // over a loop macro: the loop pauses, this finishes, the loop resumes.
           // (A dry run only inspects, so it never pauses anything.)
@@ -1304,6 +1311,10 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
           // for dry runs since nothing changed.
           if (!dryRun) {
             try {
+              // Give a GUI the click opened a moment to arrive; if the auto GUI
+              // log already printed it, don't print the same GUI a second time.
+              await new Promise((resolve) => setTimeout(resolve, 1200));
+              if ((lastGuiAnnouncedAt.get(sessionId) || 0) >= clickStartedAt) break;
               const dump = bot.automation.sellGuiDebugDump?.() || { open: false, slots: [] };
               await followUpGuiDump(interaction, sessionId, dump, 'GUI after click', data.sessions[sessionId]?.guiInfo?.channelId);
             } catch (e) {
