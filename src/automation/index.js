@@ -30,6 +30,7 @@ const { createAutoSell, isEmptySlot, makeStuckRestarter } = require('./actions/a
 const { createAhSell }      = require('./actions/ah_sell');
 const { createSellGui }     = require('./actions/sell_gui');
 const { createMacroEngine } = require('./actions/macro');
+const invClickAction = require('./actions/inv_click');
 
 /**
  * Create and wire up the automation stack.
@@ -407,6 +408,20 @@ function createAutomation(config, stateManager, protocolClient) {
       if (opts?.dryRun || opts?.noInterrupt) return sellGuiAction.clickSlotOnce(protocolClient, slot, opts);
       return macroEngine.interrupt('/guiclick', () => sellGuiAction.clickSlotOnce(protocolClient, slot, opts));
     },
+
+    /**
+     * Use (right-click) an item from the PLAYER inventory, slot 0-35 —
+     * e.g. a server-selector compass. Slots 9-35 are moved to the hotbar
+     * first. Same pause-the-loop behaviour as guiClick. (/guiclick action:inv)
+     */
+    async invClick(slot, opts) {
+      const run = () => invClickAction.useInventorySlot(protocolClient, stateManager, slot, opts);
+      if (opts?.dryRun || opts?.noInterrupt) return run();
+      return macroEngine.interrupt('/guiclick inv', run);
+    },
+
+    /** Non-empty player inventory slots (for /inv and autocomplete). */
+    inventoryDump() { return invClickAction.inventoryDump(stateManager); },
 
     isHitOn() { return isOn('autoHit'); },
     isEatOn() { return isOn('autoEat'); },

@@ -285,6 +285,20 @@ function matches(text, typed) {
  * Suggestions for the focused option of /macro add (and macro names for the
  * other subcommands). Always returns ≤25 {name,value} choices.
  */
+/** Player-inventory slot suggestions: "5 · Compass (hotbar, held)". Shared with /guiclick. */
+function invSlotChoices(bot, typed = '') {
+  const inv = bot?.state?.inventory?.slots || [];
+  const held = Number(bot?.state?.inventory?.heldSlot || 0);
+  const out = [];
+  for (let i = 0; i < 36; i++) {
+    if (isEmptySlot(inv[i])) continue;
+    const label = clean(itemDisplayName(inv[i]) || itemName(inv[i]));
+    const where = i < 9 ? (i === held ? 'hotbar, held' : 'hotbar') : 'inventory';
+    if (matches(`${i} ${label}`, typed)) out.push({ name: clip(`${i} · ${label} (${where})`, 100), value: i });
+  }
+  return out.slice(0, 25);
+}
+
 function macroAutocomplete(interaction, bot) {
   const focused = interaction.options.getFocused(true);
   const typed = String(focused.value ?? '').trim();
@@ -382,6 +396,12 @@ function macroAutocomplete(interaction, bot) {
         const label = clean(itemDisplayName(inv[i]) || itemName(inv[i]));
         if (matches(`${i} ${label}`, typed)) push(`inventory slot ${i} · ${label}`, i);
       }
+      return choices;
+    }
+
+    if (action === 'invclick' || action === 'use' || action === 'invuse' || action === 'useitem') {
+      for (const it of invSlotChoices(bot, typed)) push(it.name, it.value);
+      if (!choices.length) push('0 (inventory is empty / not loaded yet — run /inv)', 0);
       return choices;
     }
     return choices; // say / close: free text, nothing to suggest
@@ -582,6 +602,7 @@ module.exports = {
   buildMacroCommand,
   handleMacro,
   macroAutocomplete,
+  invSlotChoices,
   macroStatusLines,
   READ_ONLY_SUBCOMMANDS,
 };

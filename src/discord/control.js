@@ -42,6 +42,7 @@ const { bus: logBus } = require('./log_bus');
 const { isEmptySlot, itemName, itemDisplayName } = require('../automation/actions/auto_sell');
 const macroCmds = require('./macro_commands');
 const pingCmd = require('./ping_command');
+const invCmd = require('./inv_command'); // [inv-command]
 const diagnostics = require('../diagnostics');
 
 const FLUSH_MS        = 1500;
@@ -146,13 +147,16 @@ function buildCommands() {
       .addStringOption((o) => sessionOpt(o, false)),
     new SlashCommandBuilder()
       .setName('guiclick')
-      .setDescription('Run a command (e.g. /tpaccept), wait, then click a GUI slot — for confirmation menus')
-      .addIntegerOption((o) => o.setName('slot').setDescription('Slot number to click').setRequired(true))
+      .setDescription('Click a GUI slot, or use (right-click) an item from the bot\'s inventory — e.g. server selector')
+      .addStringOption((o) => o.setName('action').setDescription('inv = use an item in YOUR inventory · gui = click a slot in the open GUI').setRequired(true)
+        .addChoices({ name: 'inv — use an inventory item (server selector etc.)', value: 'inv' }, { name: 'gui — click a slot in the open GUI', value: 'gui' }))
+      .addIntegerOption((o) => o.setName('slot').setDescription('Slot — suggestions show the real items (inv: 0-8 hotbar, 9-35 inventory)').setRequired(true).setAutocomplete(true))
       .addStringOption((o) => o.setName('command').setDescription('Command to run first, e.g. /tpaccept — omit to just click an already-open GUI').setRequired(false))
       .addBooleanOption((o) => o.setName('dryrun').setDescription('Preview what would be clicked without actually clicking it').setRequired(false))
       .addIntegerOption((o) => o.setName('delayms').setDescription('Wait after the command before clicking, ms (default 1000)').setRequired(false))
       .addStringOption((o) => sessionOpt(o, false)),
     macroCmds.buildMacroCommand(sessionOpt),
+    invCmd.buildInvCommand(sessionOpt), // [inv-command]
     pingCmd.buildPingCommand(),
     new SlashCommandBuilder()
       .setName('debug')
@@ -404,7 +408,8 @@ function buildHelpEmbed() {
           '`/sellgui action:on|off [session:]` — start/stop the loop (fills GUI, clicks sequence, repeats — even with an empty inventory); off shows this run\'s stats',
           '`/guiinfo [action:on|off] [session:]` — no action = one-time dump of the current/last-seen GUI; on/off = toggle auto-announcing every GUI open/close (default off)',
           '`/setguiinfochannel [session:]` — send those auto-announcements to THIS channel instead of the session\'s main one',
-          '`/guiclick slot: [command:] [delayms:] [dryrun:] [session:]` — run a command (e.g. /tpaccept), wait, then click a slot — for confirmation menus (dryrun previews without clicking; always follows up with a GUI dump)',
+          '`/guiclick action:inv|gui slot: [command:] [delayms:] [dryrun:] [session:]` — **inv** = use (right-click) an item from the bot\'s inventory, e.g. a server selector (0-8 hotbar, 9-35 moved to hotbar first) · **gui** = click a slot in the open GUI (optionally run a command first) · slot suggestions show the real items',
+          '`/inv [session:]` — list inventory items + slot numbers (sent to the /setguiinfochannel channel if set)', // [inv-command]
         ].join('\n'),
       },
       {
@@ -809,6 +814,27 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
       return;
     }
 
+    // /guiclick slot: real inventory items (action:inv) or real open-GUI slots (action:gui)
+    if (interaction.commandName === 'guiclick' && focusedOpt.name === 'slot') {
+      let choices = [];
+      try {
+        const sid = interaction.options.getString('session') || sessionsStore.sessionForChannel(data, interaction.channelId);
+        const entry = sid ? runtime.sessions.get(sid) : null;
+        const typed = String(focusedOpt.value ?? '').trim();
+        if (entry && interaction.options.getString('action') === 'inv') {
+          choices = macroCmds.invSlotChoices(entry.bot, typed);
+        } else if (entry) {
+          const dump = entry.bot.automation?.sellGuiDebugDump?.() || { open: false, slots: [] };
+          choices = (dump.slots || [])
+            .filter((x) => `${x.slot} ${x.label || x.name}`.toLowerCase().includes(typed.toLowerCase()))
+            .slice(0, 25)
+            .map((x) => ({ name: `${x.slot} · ${String(x.label || x.name).replace(/§./g, '')}`.slice(0, 100), value: x.slot }));
+        }
+      } catch (e) { logger.warn?.(`guiclick autocomplete failed: ${e.message}`); }
+      try { await interaction.respond(choices); } catch { /* interaction may have expired */ }
+      return;
+    }
+
     const focused = String(focusedOpt.value ?? '').toLowerCase();
     const ids = [...runtime.sessions.keys()].filter((id) => id.toLowerCase().includes(focused)).slice(0, 25);
     try { await interaction.respond(ids.map((id) => ({ name: id, value: id }))); } catch { /* interaction may have expired */ }
@@ -1159,7 +1185,13 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
           break;
         }
 
+        case 'inv': { // [inv-command]
+          await invCmd.handleInv({ interaction, bot, sessionId, guiInfoChannelId: data.sessions[sessionId]?.guiInfo?.channelId, safeReply });
+          break;
+        }
+
         case 'guiclick': {
+          const target = interaction.options.getString('action') || 'gui';
           const slot = interaction.options.getInteger('slot', true);
           const command = interaction.options.getString('command');
           const delayMs = interaction.options.getInteger('delayms') ?? 1000;
@@ -1173,7 +1205,9 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
               await inputHandler.handle(command, { source: 'discord' });
               await new Promise((resolve) => setTimeout(resolve, delayMs));
             }
-            return bot.automation.guiClick(slot, { dryRun, noInterrupt: true });
+            return target === 'inv'
+              ? bot.automation.invClick(slot, { dryRun, noInterrupt: true })
+              : bot.automation.guiClick(slot, { dryRun, noInterrupt: true });
           };
           let result;
           try {
@@ -1183,6 +1217,28 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
             break;
           }
           const ran = command ? `ran \`${command}\`, waited ${delayMs}ms, ` : '';
+          if (target === 'inv') {
+            const what = result.label ? `"${result.label}"${result.count > 1 ? ` x${result.count}` : ''}` : '';
+            if (result.dryRun) {
+              await safeReply(`🔍 **${sessionId}** (dry run — nothing used): ${ran}inventory slot **${slot}** has ${result.ok ? what : `nothing usable (${result.error})`}.`);
+            } else if (result.ok) {
+              await safeReply(`✅ **${sessionId}**: ${ran}used inventory slot **${slot}** ${what}${result.moved ? ` (moved to hotbar slot ${result.hotbarSlot} first)` : ''}.`);
+            } else {
+              await safeReply(`❌ **${sessionId}**: ${ran}inventory use failed — ${result.error || 'unknown reason'}`);
+            }
+            // Using an item (e.g. server selector) usually opens a GUI — give it
+            // a moment, then show it so the next /guiclick action:gui is easy.
+            if (!dryRun && result.ok) {
+              await new Promise((resolve) => setTimeout(resolve, 1200));
+              try {
+                const dump = bot.automation.sellGuiDebugDump?.() || { open: false, slots: [] };
+                if (dump.open) await interaction.followUp(buildGuiDumpReply(sessionId, dump, 'GUI opened by item'));
+              } catch (e) {
+                logger.warn?.(`guiclick inv follow-up dump failed: ${e.message}`);
+              }
+            }
+            break;
+          }
           if (result.dryRun) {
             await safeReply(`🔍 **${sessionId}** (dry run — nothing was clicked): ${ran}slot **${slot}** currently has ${result.ok ? `"${result.label}"${result.count > 1 ? ` x${result.count}` : ''}` : `no clickable item (${result.error})`}.`);
           } else if (result.ok) {

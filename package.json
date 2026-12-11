@@ -15,7 +15,8 @@
     "test:macro": "node src/tests/macro/index.js",
     "test:e2e-version": "node src/tests/e2e_version.js",
     "test:diagnostics": "node src/tests/diagnostics/index.js",
-    "test:nethernet": "node src/tests/nethernet/index.js"
+    "test:nethernet": "node src/tests/nethernet/index.js",
+    "test:invclick": "node src/tests/inv_click.test.js"
   },
   "keywords": [
     "bedrock",
