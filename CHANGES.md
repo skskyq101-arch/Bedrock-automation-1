@@ -1,3 +1,10 @@
+# Inventory click (/guiclick action:inv, macro invclick, /inv)
+
+- `/guiclick action:inv|gui slot:` — **inv** uses (right-clicks) an item from the bot's own inventory, e.g. a server-selector compass. Slots 0-8 = hotbar (selected then used); 9-35 are moved into the hotbar first (empty hotbar slot, else swapped with the held one). **gui** = old behaviour (click a slot in the open GUI). Slot option suggests the real items. After an inv use, the GUI it opens is shown automatically.
+- Macro step `invclick <slot>` (also `inv click <slot>`, `use <slot>`) — works in `/macro add` (with inventory suggestions) and `/macro script`, e.g. `invclick 0 | waitgui | click 13`.
+- `/inv [session:]` — lists inventory items + slot numbers, posted to the `/setguiinfochannel` channel if set. Self-contained in `src/discord/inv_command.js`; to remove it delete that file and the `// [inv-command]` lines in `control.js`.
+- Click packet fixed for BattlePie (was kicked "Invalid packet received!"): item-use `face` is 0 (255 got the kick), the held item is sent as-is, and the slot is selected with `mob_equipment` minus its `stack_id` (`selectHotbarSlot` in `protocol/client.js`). Test: `npm run test:invclick`.
+
 # Transport update — RakNet + NetherNet (commit b8e7cfc applied + automatic selection)
 
 Applied from BIGSUS24/Bedrock-automation commit `b8e7cfc`: NetherNet over HTTP signalling for Bedrock 26.50+ servers

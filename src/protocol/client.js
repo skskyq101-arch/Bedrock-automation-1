@@ -808,7 +808,11 @@ class BedrockProtocolClient extends EventEmitter {
     }
 
     const slots = this.state.inventory?.slots || [];
-    const item = slots[selected]?.raw || slots[selected] || { network_id: 0 };
+    // mob_equipment carries the item WITHOUT a stack network id (the server's
+    // own copies all have has_stack_id:false). Sending the id makes Geyser
+    // misread the packet and kick "Invalid packet received!" (BattlePie).
+    const { stack_id, ...item } = slots[selected]?.raw || slots[selected] || { network_id: 0 };
+    if (item.network_id) item.has_stack_id = false;
 
     this._client.queue('player_hotbar', {
       selected_slot: selected,

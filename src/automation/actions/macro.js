@@ -31,6 +31,7 @@
 const {
   itemName, isEmptySlot, stackIdOf, itemDisplayName,
 } = require('./auto_sell');
+const { useInventorySlot } = require('./inv_click');
 
 const MAX_STEPS = 60;
 const MAX_NAME = 32;
@@ -46,6 +47,7 @@ const ACTIONS = [
   { key: 'open',      usage: 'open </command>',   desc: 'run a command AND wait for its GUI to open' },
   { key: 'waitgui',   usage: 'waitgui [ms]',      desc: 'wait until a GUI opens (default 6s)' },
   { key: 'put',       usage: 'put [invSlot]',     desc: 'inventory → GUI (all items, or one inventory slot)' },
+  { key: 'invclick',  usage: 'invclick <invSlot>', desc: 'use/right-click an item in YOUR inventory (0-8 hotbar, 9-35 main), e.g. server selector' },
   { key: 'close',     usage: 'close',             desc: 'close the open GUI' },
   { key: 'say',       usage: 'say <text>',        desc: 'send a chat message' },
 ];
@@ -54,6 +56,7 @@ const ALIASES = {
   sleep: 'wait', delay: 'wait', pause: 'wait',
   esc: 'close', closegui: 'close', guiclose: 'close',
   invput: 'put', inventoryput: 'put', putinv: 'put',
+  invuse: 'invclick', useitem: 'invclick', use: 'invclick', inventoryclick: 'invclick', clickinv: 'invclick',
   chat: 'say', msg: 'say',
   command: 'cmd', run: 'cmd',
   clickitem: 'clickname', byname: 'clickname',
@@ -97,6 +100,8 @@ function parseStep(text) {
   if (action === 'inv' || action === 'inventory') {
     const m2 = rest.match(/^(put|move)\b\s*([\s\S]*)$/i);
     if (m2) return parseStep(`put ${m2[2]}`);
+    const m3 = rest.match(/^(click|use)\b\s*([\s\S]*)$/i);
+    if (m3) return parseStep(`invclick ${m3[2]}`);
   }
   if (action === 'gui') {
     const m2 = rest.match(/^(close|esc)\b/i);
@@ -146,6 +151,10 @@ function parseStep(text) {
       if (!/^\d+$/.test(rest) || Number(rest) > 35) return { ok: false, error: 'put takes nothing (all items) or an inventory slot 0-35' };
       return { ok: true, steps: [{ type: 'put', slot: Number(rest) }] };
     }
+    case 'invclick': {
+      if (!/^\d+$/.test(rest) || Number(rest) > 35) return { ok: false, error: 'invclick needs an inventory slot 0-35 (0-8 = hotbar), e.g. `invclick 0`' };
+      return { ok: true, steps: [{ type: 'invclick', slot: Number(rest) }] };
+    }
     case 'close':
       return { ok: true, steps: [{ type: 'close' }] };
     case 'say': {
@@ -188,6 +197,7 @@ function stepToText(s) {
     case 'say':       return `say ${s.text}`;
     case 'put':       return s.slot === undefined ? 'put' : `put ${s.slot}`;
     case 'waitgui':   return `waitgui ${s.ms ?? 6000}`;
+    case 'invclick':  return `invclick ${s.slot}`;
     case 'close':     return 'close';
     default:          return String(s.type);
   }
@@ -202,6 +212,7 @@ function describeStep(s) {
     case 'say':       return `say "${s.text}"`;
     case 'put':       return s.slot === undefined ? 'put all inventory items into GUI' : `put inventory slot ${s.slot} into GUI`;
     case 'waitgui':   return `wait for GUI to open (up to ${(s.ms ?? 6000) / 1000}s)`;
+    case 'invclick':  return `use inventory slot ${s.slot}`;
     case 'close':     return 'close GUI';
     default:          return s.type;
   }
@@ -212,13 +223,14 @@ function suggestNext(steps, { guiOpen = false } = {}) {
   const last = steps[steps.length - 1];
   const t = last?.type;
   let out;
-  if (!last)                        out = guiOpen ? ['click <slot>', 'put', 'close'] : ['open /sell', 'cmd /<command>'];
+  if (!last)                        out = guiOpen ? ['click <slot>', 'put', 'close'] : ['open /sell', 'invclick <invSlot>', 'cmd /<command>'];
+  else if (t === 'invclick')        out = ['waitgui', 'click <slot>', 'wait 1000'];
   else if (t === 'cmd')             out = ['waitgui', 'wait 1000'];
   else if (t === 'waitgui')         out = ['put', 'click <slot>', 'clickname <text>'];
   else if (t === 'put')             out = ['click <slot>', 'wait 500'];
   else if (t === 'click' || t === 'clickname') out = ['wait 1000', 'click <slot>', 'close'];
   else if (t === 'wait')            out = ['click <slot>', 'put', 'close'];
-  else if (t === 'close')           out = ['open /<command>', 'wait 1000'];
+  else if (t === 'close')           out = ['open /<command>', 'invclick <invSlot>', 'wait 1000'];
   else                              out = ['wait 1000', 'close'];
   return out;
 }
@@ -528,6 +540,14 @@ function createMacroEngine({ ctx, protocol, state, sellGui, config = {}, log = c
 
       case 'put':
         return putInventory(ctl, step.slot);
+
+      case 'invclick': {
+        if (!connected()) return { ok: false, error: 'Not connected' };
+        // Using an item usually opens a GUI — let a following `waitgui` see it as fresh.
+        ctl.lastCmdAt = Date.now();
+        const r = await useInventorySlot(protocol, state, step.slot);
+        return r.ok ? { ok: true, label: r.label } : { ok: false, error: r.error };
+      }
 
       default:
         return { ok: false, error: `Unknown step type "${step.type}"` };
