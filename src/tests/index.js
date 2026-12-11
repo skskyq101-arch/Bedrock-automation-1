@@ -43,6 +43,15 @@ const coreTests = {
     assert(cm.get('nonexistent.path') === undefined);
   },
 
+  'Latency replies default to nanoseconds (Boar kicks "Timed out!" otherwise); MC_LATENCY_SCALE overrides': () => {
+    const prev = process.env.MC_LATENCY_SCALE;
+    delete process.env.MC_LATENCY_SCALE;
+    assert(new ConfigManager().loadFromEnv().protocol.networkStackLatencyScale === 1000000);
+    process.env.MC_LATENCY_SCALE = '1';
+    assert(new ConfigManager().loadFromEnv().protocol.networkStackLatencyScale === 1);
+    if (prev === undefined) delete process.env.MC_LATENCY_SCALE; else process.env.MC_LATENCY_SCALE = prev;
+  },
+
   'Config reset restores defaults': () => {
     const cm = new ConfigManager();
     cm.set('server.port', 99999);
