@@ -1254,6 +1254,8 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
           const dryRun = interaction.options.getBoolean('dryrun') ?? false;
           await interaction.deferReply();
           const clickStartedAt = Date.now();
+          const guiSig = (d) => (d && d.open ? JSON.stringify([d.windowId, (d.slots || []).map((x) => [x.slot, x.label || x.name])]) : 'closed');
+          const guiBefore = guiSig(bot.automation.sellGuiDebugDump?.());
           // The whole "run command → wait → click" sequence runs with priority
           // over a loop macro: the loop pauses, this finishes, the loop resumes.
           // (A dry run only inspects, so it never pauses anything.)
@@ -1288,6 +1290,8 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
             if (!dryRun && result.ok) {
               await new Promise((resolve) => setTimeout(resolve, 1200));
               try {
+                // The auto GUI log already printed this GUI? Then don't print it twice.
+                if ((lastGuiAnnouncedAt.get(sessionId) || 0) >= clickStartedAt) break;
                 const dump = bot.automation.sellGuiDebugDump?.() || { open: false, slots: [] };
                 if (dump.open) await followUpGuiDump(interaction, sessionId, dump, 'GUI opened by item', data.sessions[sessionId]?.guiInfo?.channelId);
               } catch (e) {
@@ -1316,6 +1320,7 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
               await new Promise((resolve) => setTimeout(resolve, 1200));
               if ((lastGuiAnnouncedAt.get(sessionId) || 0) >= clickStartedAt) break;
               const dump = bot.automation.sellGuiDebugDump?.() || { open: false, slots: [] };
+              if (guiSig(dump) === guiBefore) break; // same GUI as before the click — nothing new to show
               await followUpGuiDump(interaction, sessionId, dump, 'GUI after click', data.sessions[sessionId]?.guiInfo?.channelId);
             } catch (e) {
               logger.warn?.(`guiclick follow-up dump failed: ${e.message}`);
