@@ -22,6 +22,11 @@ const DEFAULT_CONFIG = {
     queueMaxSize: 128,
     sendInterval: 50,
     compressionThreshold: 256,
+    // Geyser anti-cheats (Boar on BattlePie / DonutSMP) read latency replies
+    // in nanoseconds: responseTimestamp / 1_000_000 must match the id they
+    // sent. Unscaled replies get "Boar > Timed out!" ~15s after spawn.
+    // Real clients scale too. MC_LATENCY_SCALE=1 turns it off.
+    networkStackLatencyScale: 1000000,
   },
   auth: {
     mode: 'offline',
@@ -229,6 +234,9 @@ class ConfigManager {
         port: int(env.MC_SERVER_PORT, this.config.server.port),
         version: env.MC_SERVER_VERSION || 'latest',
         chunkRadius: int(env.MC_CHUNK_RADIUS, 6),
+      },
+      protocol: {
+        networkStackLatencyScale: int(env.MC_LATENCY_SCALE, this.config.protocol.networkStackLatencyScale),
       },
       auth: {
         mode: env.MC_AUTH_MODE || 'microsoft',
