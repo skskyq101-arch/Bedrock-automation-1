@@ -19,11 +19,29 @@
  */
 
 const https = require('https');
+const dns = require('dns').promises;
 const { SignalType } = require('nethernet/src/signalling');
 const { attachIdentity } = require('nethernet/src/identity');
 
 const REQUEST_TIMEOUT_MS = 15000;
 const GATHER_TIMEOUT_MS = 5000;
+
+// Geyser's NetherNet (e.g. BattlePie) puts a hostname in its ICE candidates
+// ("... udp <prio> shield.example.net 19132 typ host"). The vanilla client
+// resolves it; werift silently fails ICE instead. Resolve to IPv4 first.
+async function resolveCandidateHosts(sdp) {
+  const hosts = new Set();
+  for (const m of sdp.matchAll(/^a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+/gim)) {
+    if (/[a-z]/i.test(m[1]) && !m[1].includes(':')) hosts.add(m[1]);
+  }
+  for (const h of hosts) {
+    try {
+      const { address } = await dns.lookup(h, { family: 4 });
+      sdp = sdp.split(` ${h} `).join(` ${address} `);
+    } catch { /* unresolvable: leave it, ICE fails as before */ }
+  }
+  return sdp;
+}
 
 function postOffer(host, port, path, sdp) {
   return new Promise((resolve, reject) => {
@@ -86,7 +104,7 @@ function attachHttpSignalling(client, { host, port }) {
         nn.handleSignal({
           type: SignalType.ConnectResponse,
           connectionId: nn.connectionId,
-          data: res.body,
+          data: await resolveCandidateHosts(res.body),
           networkId: nn.serverNetworkId,
         });
       } catch (e) {
@@ -143,4 +161,4 @@ function probeServer(host, port, timeoutMs = 4000) {
   });
 }
 
-module.exports = { attachHttpSignalling, probeServer };
+module.exports = { attachHttpSignalling, probeServer, resolveCandidateHosts };

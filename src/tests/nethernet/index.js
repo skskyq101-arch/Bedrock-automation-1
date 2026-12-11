@@ -221,6 +221,30 @@ tests['Cloudflare proxy addresses are recognised (bedrock.battlepie.net → 104.
   assert.ok(!isCloudflareIp('play.example.com'));
 };
 
+tests['ICE candidates with a hostname are resolved to IPv4 (Geyser / BattlePie)'] = async () => {
+  const { resolveCandidateHosts } = require('../../protocol/nethernet_http');
+  const sdp = 'v=0\r\na=candidate:1 1 udp 2130706431 localhost 19132 typ host\r\na=candidate:2 1 udp 1 10.0.0.1 19133 typ host\r\n';
+  const out = await resolveCandidateHosts(sdp);
+  assert.ok(out.includes(' 127.0.0.1 19132 typ host'), out);
+  assert.ok(out.includes(' 10.0.0.1 19133 typ host'), out);
+};
+
+tests['A server newer than minecraft-data advertises its own protocol (BattlePie 26.70 = 2259)'] = () => {
+  const resolver = require('../../protocol/version_resolver');
+  const m = resolver.mapToSupported(resolver.getSupportedMap(), { version: '26.70', protocol: 2259 });
+  assert.ok(m.libraryOutdated && m.version, JSON.stringify(m));
+  const c = new BedrockProtocolClient({ server: { address: 'x', port: 443 }, auth: {} });
+  c._versionInfo = { active: m.version, protocol: 2259, libraryOutdated: true };
+  const bedrock = require('bedrock-protocol');
+  const orig = bedrock.createClient;
+  let opts = null;
+  bedrock.createClient = () => { const e = new EventEmitter(); e.options = {}; e.connection = {}; opts = e.options; return e; };
+  try { c._connectOnce({ version: m.version, resolvedHost: '127.0.0.1', address: 'x', port: 443 }).catch(() => {}); } finally { bedrock.createClient = orig; }
+  assert.strictEqual(opts.protocolVersion, 2259);
+  c._abortPendingConnect?.('test done');
+  c._destroyClient?.();
+};
+
 (async () => {
   let passed = 0; let failed = 0;
   console.log('\n[Transport Tests: RakNet / NetherNet]\n');

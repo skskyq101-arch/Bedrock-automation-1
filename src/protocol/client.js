@@ -151,7 +151,8 @@ class BedrockProtocolClient extends EventEmitter {
       const lookup = await dns.lookup(address, { family: 4 });
       resolvedHost = lookup.address;
       this._diag(`DNS ${address} → ${resolvedHost}`);
-      if (isCloudflareIp(resolvedHost)) {
+      // 443 is HTTPS: NetherNet signalling through Cloudflare works there (BattlePie).
+      if (isCloudflareIp(resolvedHost) && targetPort !== 443) {
         const why = `\`${address}\` resolves to ${resolvedHost}, a **Cloudflare proxy** address. Cloudflare's proxy does not forward Minecraft Bedrock traffic (UDP / port ${targetPort}), so the bot cannot join through it — RakNet and NetherNet both fail. Use the server's real (origin) IP or its direct/"bedrock" hostname instead (ask the server staff, or check the server's website/Discord).`;
         this._diag(why.replace(/\*\*|`/g, ''), 'warn');
         this._nnReport('cloudflare', `⚠️ ${why}`);
@@ -219,7 +220,7 @@ class BedrockProtocolClient extends EventEmitter {
         } else {
           // NetherNet has no RakNet ping: take the version from the HTTPS probe
           // (protocol number), else reuse the RakNet plan / cached version.
-          const plan = rakPlan || (autoMode ? this._planVersionLight({ address, port: targetPort, map, probe }) : await getRakPlan());
+          const plan = rakPlan || (autoMode ? this._planVersionLight({ address, port: targetPort, map, probe: probe || await probeServer(address, targetPort) }) : await getRakPlan());
           await this._runVersionAttempts({ ...common, transport, plan, port: targetPort });
         }
         if (i > 0 && errors[order[0]]) {
@@ -528,6 +529,14 @@ class BedrockProtocolClient extends EventEmitter {
 
     try {
       this._client = bedrock.createClient(opts);
+      // ponytail: when the server is newer than minecraft-data (BattlePie runs
+      // 26.70 = protocol 2259, minecraft-data stops at 1.26.60), advertise the
+      // server's protocol number on top of the newest packet definitions.
+      // Only safe while the packets we use are unchanged; drop it once
+      // minecraft-data ships the real version. server.protocol forces it.
+      const v = this._versionInfo;
+      const proto = this.config.server?.protocol || (v?.libraryOutdated && version === v.active && v.protocol);
+      if (proto) this._client.options.protocolVersion = proto;
       // `address` is the hostname (TLS SNI / certificate), not the resolved IP.
       if (nethernet) attachHttpSignalling(this._client, { host: address, port: opts.port });
     } catch (e) {
