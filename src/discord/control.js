@@ -869,10 +869,16 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
           choices = macroCmds.invSlotChoices(entry.bot, typed);
         } else if (entry) {
           const dump = entry.bot.automation?.sellGuiDebugDump?.() || { open: false, slots: [] };
+          // Only slots with a real display name (colour codes stripped, at
+          // least one letter/digit) — blank/filler/unnamed items would
+          // otherwise eat all 25 suggestion slots. Real slot index is kept as
+          // the value; typing any slot number by hand still works.
           choices = (dump.slots || [])
-            .filter((x) => `${x.slot} ${x.label || x.name}`.toLowerCase().includes(typed.toLowerCase()))
+            .map((x) => ({ slot: x.slot, text: stripColors(x.label || '').trim() }))
+            .filter((x) => /[\p{L}\p{N}]/u.test(x.text))
+            .filter((x) => `${x.slot} ${x.text}`.toLowerCase().includes(typed.toLowerCase()))
             .slice(0, 25)
-            .map((x) => ({ name: `${x.slot} · ${String(x.label || x.name).replace(/§./g, '')}`.slice(0, 100), value: x.slot }));
+            .map((x) => ({ name: `${x.slot} · ${x.text}`.slice(0, 100), value: x.slot }));
         }
       } catch (e) { logger.warn?.(`guiclick autocomplete failed: ${e.message}`); }
       try { await interaction.respond(choices); } catch { /* interaction may have expired */ }
