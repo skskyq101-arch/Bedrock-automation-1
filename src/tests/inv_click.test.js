@@ -17,8 +17,7 @@ function mockProto(state) {
   p._isAtLeast = () => true;
   p._buildUseItemData = (o) => ({ action_type: o.actionType, face: o.face, hotbar_slot: state.inventory.heldSlot });
   p._sendInventoryTransactionUse = (d) => p.sent.push(['use', d]);
-  p.selectHotbarSlotBare = async (s) => { p.sent.push(['select', s]); state.inventory.heldSlot = s; };
-  p.selectHotbarSlot = async () => { throw new Error('mob_equipment path must not be used'); };
+  p.selectHotbarSlot = async (s) => { p.sent.push(['select', s]); state.inventory.heldSlot = s; };
   p.sendItemStackRequest = async (actions, opts) => {
     p.sent.push(['move', actions[0], opts]);
     const a = actions[0];
@@ -95,17 +94,28 @@ function mockProto(state) {
     assert.strictEqual(p.sent.length, 0);
   });
 
-  await t('real 1.26.60 packet: no NBT in held_item, encodes', () => {
+  await t('real 1.26.60 packet: face 0 (255 gets BattlePie kick), held item as-is, encodes', () => {
     const { buildUseItemInAir } = require('../automation/actions/inv_click');
     const { createSerializer } = require('bedrock-protocol/src/transforms/serializer');
     const held = { network_id: 400, count: 1, metadata: 0, has_stack_id: true, stack_id: 9, block_runtime_id: 0,
       extra: { has_nbt: 'true', nbt: { version: 1, nbt: { type: 'compound', name: '', value: { display: { type: 'compound', value: { Name: { type: 'string', value: '§aServer Selector' } } } } } }, can_place_on: [], can_destroy: [] } };
     const p = { getActiveVersion: () => '1.26.60', _buildUseItemData: (o) => ({ action_type: o.actionType, trigger_type: 'player_input', block_position: { x: 0, y: 0, z: 0 }, face: o.face, hotbar_slot: 1, held_item: held, player_pos: { x: 0, y: 66, z: 0 }, click_pos: o.clickPos, block_runtime_id: 0, client_prediction: 'success', client_cooldown_state: 'off' }) };
     const { data } = buildUseItemInAir(p);
-    assert.strictEqual(data.held_item.extra.has_nbt, 'false');
-    assert.strictEqual(data.held_item.network_id, 400);
-    assert.strictEqual(data.held_item.stack_id, 9);
+    assert.strictEqual(data.face, 0);
+    assert.strictEqual(data.held_item, held);
     createSerializer('1.26.60').createPacketBuffer({ name: 'inventory_transaction', params: { transaction: { legacy: { legacy_request_id: 0 }, transaction_type: 'item_use', actions: [], transaction_data: data } } });
+  });
+
+  await t('selectHotbarSlot: mob_equipment item has no stack_id (Geyser kicks otherwise)', async () => {
+    const { BedrockProtocolClient } = require('../protocol/client');
+    const c = new BedrockProtocolClient({ server: {}, auth: {} }, { inventory: { slots: [null, { raw: item(400, 'compass', 1, 9) }], heldSlot: 0 }, player: {} });
+    const q = [];
+    c._connected = true; c._client = { queue: (n, p) => q.push([n, p]) };
+    await c.selectHotbarSlot(1);
+    const eq = q.find(([n]) => n === 'mob_equipment')[1];
+    assert.strictEqual(eq.item.network_id, 400);
+    assert.strictEqual('stack_id' in eq.item, false);
+    assert.strictEqual(eq.item.has_stack_id, false);
   });
 
   await t('inventoryDump lists slots + held', () => {

@@ -65,32 +65,20 @@ function useItemSchema(version) {
   return info;
 }
 
-/**
- * The held item WITHOUT its NBT (custom name / lore / enchant glint). Geyser
- * only checks the item type here, and echoing the server's NBT back is what
- * a strict decoder (Geyser: "Invalid packet received!") can choke on.
- */
-function lightItem(it) {
-  const raw = it?.raw || it;
-  if (!raw || Number(raw.network_id ?? 0) === 0) return { network_id: 0 };
-  const extra = { ...(raw.extra || {}), has_nbt: 'false', can_place_on: [], can_destroy: [] };
-  delete extra.nbt;
-  return { ...raw, extra };
-}
-
 function buildUseItemInAir(protocol) {
   const version = protocol.getActiveVersion?.();
   const sc = useItemSchema(version);
   const data = protocol._buildUseItemData({
     actionType: 'click_air',
     position: { x: 0, y: 0, z: 0 },
-    face: sc.faceU8 ? 255 : -1,
+    // 0, not 255: BattlePie (Geyser 26.70) kicks "Invalid packet received!"
+    // on face 255. 0 is live-tested there; the face is ignored for click_air.
+    face: sc.faceU8 ? 0 : -1,
     clickPos: { x: 0, y: 0, z: 0 },
     blockRuntimeId: 0,
     clientPrediction: 'success',
   });
   if (sc.hasHand) data.hand = 'main_hand';
-  data.held_item = lightItem(data.held_item);
   return { data, sc };
 }
 
@@ -163,11 +151,11 @@ async function useInventorySlot(protocol, state, slot, opts = {}) {
       moved = true;
     }
 
-    // player_hotbar ONLY (no mob_equipment): mob_equipment echoes the whole
-    // item incl. NBT and got the bot kicked on Geyser ("Invalid packet
-    // received!"). Same bare select ah_sell uses, live-validated on Geyser.
-    if (typeof protocol.selectHotbarSlotBare === 'function') await protocol.selectHotbarSlotBare(hotbar);
-    else await protocol.selectHotbarSlot(hotbar);
+    // Needs mob_equipment: Boar (BattlePie) tracks the held slot from it, and
+    // drops the click on the item it thinks is held when only player_hotbar
+    // is sent. selectHotbarSlot() leaves the stack id out of mob_equipment;
+    // with it, Geyser kicks "Invalid packet received!".
+    await protocol.selectHotbarSlot(hotbar);
     await sleepMs(opts.selectDelayMs ?? 200); // let the server register the held item
     sendUseItemInAir(protocol);
   } catch (e) {
@@ -176,4 +164,4 @@ async function useInventorySlot(protocol, state, slot, opts = {}) {
   return { ok: true, slot: s, hotbarSlot: hotbar, moved, label, count };
 }
 
-module.exports = { useInventorySlot, inventoryDump, sendUseItemInAir, buildUseItemInAir, lightItem };
+module.exports = { useInventorySlot, inventoryDump, sendUseItemInAir, buildUseItemInAir };
