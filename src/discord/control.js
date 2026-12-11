@@ -372,6 +372,26 @@ function buildGuiDumpReply(sessionId, dump, title) {
   return { embeds: [embed] };
 }
 
+/**
+ * Send a GUI dump embed to the /setguiinfochannel channel (same as /inv does)
+ * and leave only a short "only you can see this" pointer in the bot chat.
+ * Falls back to posting in the current channel if none is set / unreachable.
+ */
+async function followUpGuiDump(interaction, sessionId, dump, title, guiInfoChannelId) {
+  const payload = buildGuiDumpReply(sessionId, dump, title);
+  if (guiInfoChannelId && guiInfoChannelId !== interaction.channelId) {
+    try {
+      const ch = interaction.client.channels.cache.get(guiInfoChannelId) || await interaction.client.channels.fetch(guiInfoChannelId);
+      await ch.send(payload);
+      await interaction.followUp({ content: `🪟 **${sessionId}**: GUI info sent to <#${guiInfoChannelId}>.`, ephemeral: true });
+      return;
+    } catch (_) {
+      // GUI-info channel unreachable — fall back to posting here.
+    }
+  }
+  await interaction.followUp(payload);
+}
+
 function buildHelpEmbed() {
   return new EmbedBuilder()
     .setTitle('Commands')
@@ -1256,7 +1276,7 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
               await new Promise((resolve) => setTimeout(resolve, 1200));
               try {
                 const dump = bot.automation.sellGuiDebugDump?.() || { open: false, slots: [] };
-                if (dump.open) await interaction.followUp(buildGuiDumpReply(sessionId, dump, 'GUI opened by item'));
+                if (dump.open) await followUpGuiDump(interaction, sessionId, dump, 'GUI opened by item', data.sessions[sessionId]?.guiInfo?.channelId);
               } catch (e) {
                 logger.warn?.(`guiclick inv follow-up dump failed: ${e.message}`);
               }
@@ -1279,7 +1299,7 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
           if (!dryRun) {
             try {
               const dump = bot.automation.sellGuiDebugDump?.() || { open: false, slots: [] };
-              await interaction.followUp(buildGuiDumpReply(sessionId, dump, 'GUI after click'));
+              await followUpGuiDump(interaction, sessionId, dump, 'GUI after click', data.sessions[sessionId]?.guiInfo?.channelId);
             } catch (e) {
               logger.warn?.(`guiclick follow-up dump failed: ${e.message}`);
             }
