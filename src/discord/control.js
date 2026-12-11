@@ -39,7 +39,7 @@ const {
 } = require('discord.js');
 const sessionsStore = require('./sessions_store');
 const { bus: logBus } = require('./log_bus');
-const { isEmptySlot, itemName, itemDisplayName } = require('../automation/actions/auto_sell');
+const { isEmptySlot, itemName, itemDisplayName, stripColors } = require('../automation/actions/auto_sell');
 const macroCmds = require('./macro_commands');
 const pingCmd = require('./ping_command');
 const invCmd = require('./inv_command'); // [inv-command]
@@ -578,6 +578,16 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
     // later individual containerSlot updates are deliberately not
     // announced (would spam the channel every time a single slot changes).
     let guiContentAnnounced = false;
+    // A "meaningful" slot = has a real display name once §-colour codes are
+    // stripped (must contain at least one letter/digit). Blank names, the
+    // item_<id> fallback and unnamed glass/border filler are skipped. This is
+    // fully dynamic — no fixed slot numbers or item names. The real slot index
+    // is always kept so the click target stays clear. (lastGuiInfo below still
+    // keeps EVERY item, so /guiinfo and /guiclick behave exactly as before.)
+    const meaningfulLabel = (it) => {
+      const text = stripColors(it.label || '').trim();
+      return /[\p{L}\p{N}]/u.test(text) ? text : '';
+    };
     bot.protocol.on('containerOpen', (oc) => {
       guiContentAnnounced = false;
       lastGuiInfo.set(sessionId, { open: true, windowType: oc.windowType ?? 'unknown', windowId: oc.windowId, totalSlots: 0, slots: [] });
@@ -592,12 +602,26 @@ function startDiscordControl({ token, guildId, controlRoleId, runtime, BedrockBo
 
       if (guiContentAnnounced) return;
       guiContentAnnounced = true;
-      const lines = items.map((it) => `Slot ${it.slot}: ${it.label || it.name}`);
-      announceGuiInfo(sessionId, lines.length ? `📋 GUI contents:\n${lines.join('\n')}` : '📋 GUI is open but every slot is empty');
+      const lines = items
+        .map((it) => ({ it, text: meaningfulLabel(it) }))
+        .filter((x) => x.text)
+        .map(({ it, text }) => `Slot ${it.slot}: ${text}${it.count > 1 ? ` x${it.count}` : ''}`);
+      announceGuiInfo(sessionId, lines.length ? `📋 GUI contents:\n${lines.join('\n')}` : '📋 GUI is open but has no named items');
+
+      // Like /inv: when the GUI log goes to a dedicated /setguiinfochannel
+      // channel, also tell the session's own channel where to look.
+      const guiCfg = data.sessions[sessionId]?.guiInfo;
+      const mainChannelId = sessionsStore.channelForSession(data, sessionId);
+      if (guiCfg?.enabled && guiCfg.channelId && guiCfg.channelId !== mainChannelId) {
+        announce(sessionId, `🪟 GUI opened — slots <#${guiCfg.channelId}> me dekho.`);
+      }
     });
     bot.protocol.on('containerClose', () => {
+      // The server's close + our own ACK/ESC can both surface as a close event.
+      // Only log (and update state) if a GUI was actually still open.
       const prev = lastGuiInfo.get(sessionId);
-      if (prev) lastGuiInfo.set(sessionId, { ...prev, open: false, closedAt: Date.now() });
+      if (!prev || !prev.open) return;
+      lastGuiInfo.set(sessionId, { ...prev, open: false, closedAt: Date.now() });
       announceGuiInfo(sessionId, '🪟 GUI closed');
     });
 
